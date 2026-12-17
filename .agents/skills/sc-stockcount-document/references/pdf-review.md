@@ -36,4 +36,3 @@ python review-scanned-count.py verify --issued issued.xlsx --manifest manifest.j
 ```
 
 ส่ง Excel และรายงานจำนวนแถวที่เทียบ A–G ตรง จำนวน H ที่เป็นตัวเลข จำนวนศูนย์ ช่องรวมว่าง และแถวรอทวน งานส่งผลนับกลับ Ada ใช้โฟลว Preview และบันทึกร่างแยกตามคำสั่งผู้ใช้
-
