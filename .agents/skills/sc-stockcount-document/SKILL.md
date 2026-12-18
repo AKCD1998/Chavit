@@ -16,3 +16,24 @@ description: ออกใบนับเก็บตกจากยอด StockD
 อ่าน [ขั้นตอนและคำสั่ง](references/pdf-review.md) ก่อนทำงาน ใช้ Excel แม่ฉบับที่ StockDay คืนตามหัวและท้ายของ PDF และตรวจ SHA ก่อนกรอก ใช้สคริปต์ `scripts/review-scanned-count.py` ส่งมอบ Excel หลังผ่าน `verify` ครบทุกแถว
 
 ใช้ลำดับ รหัสหรือบาร์โค้ด และหน้าในสแกนผูกผลนับ H–K กับแถวเดิม ยึด F และ A–G ตามฉบับแจก ใส่สูตร L เว้นยอดรวมที่ว่างและเก็บเลขศูนย์จริง ไฮไลต์แถวที่ต้องทวนและตรึงหัวสองแถวด้วย A3 สถานะหลังขั้นนี้คือผลนับรอตรวจ
+
+## ส่งงานผ่าน StockDay และ POS1
+
+ใช้ API ตามสาขาและคลัง 001 Retail โดยสิทธิ์ส่ง Store Close และ StockCount แยกกัน
+
+| สาขา | Store Close | StockCount |
+|---|---|---|
+| 001 | `/api/store-close-jobs-001` | `/api/stock-count-jobs-001` |
+| 003 | `/api/store-close-jobs-003` | `/api/stock-count-jobs-003` |
+| 004 | `/api/store-close-jobs-004` | `/api/stock-count-jobs-004` |
+| 005 | `/api/store-close-jobs` | `/api/stock-count-jobs-005` |
+
+ใช้คีย์ SUBMIT ของสาขาใน Secrets หรือคีย์รายขอบเขตที่ได้รับอนุญาตผ่าน Render ภายในหน่วยความจำ ห้ามพิมพ์ค่าคีย์หรือส่งคีย์ Receiver ให้ Cloud สำหรับ 005 เส้นทาง `/api/stock-count-jobs` เดิมเก็บหลักฐานสองไฟล์ที่บันทึกเมื่อ 3 ธ.ค. 2569 ส่วนไฟล์ใหม่และ Prepare ใช้เส้นทาง -005
+
+1. งานนับจริง รอปิดผลัดครบและ Store Close completed พร้อมผลทั้งสามงาน ตรวจบิลข้ามและสำรองข้อมูล จากนั้น POST StockCount `/prepare` ด้วย requestId ใหม่ รอ `snapshot_ready` ที่สัมพันธ์กับ Morning Full Sync ขึ้น APPLIED
+2. ดึง `/snapshot/{syncRunId}` และ Excel ของหมวดจากคิวสาขาเดียวกัน รักษา F ของฉบับแจกตลอดรอบนับนั้น ก่อนบันทึกผลนับจริงของวันธุรกิจปัจจุบันให้ประมวลผลและ Morning ใหม่อีกครั้งโดยยังคง F เดิมในไฟล์ที่แจกจริง
+3. ใช้ Excel ผลนับที่ผู้ใช้ตรวจแล้ว POST ตัวไฟล์ไปที่ StockCount `?runId={syncRunId}` รอ Preview จาก POS1 ตรวจจำนวนแถว H ยอดศูนย์ รายการพัก และ SHA-256 ให้ตรง เมื่อผู้ใช้สั่งบันทึกจึง POST `/{jobId}/authorize-save` ด้วย `confirmUnapproved: true` และ `sourceSha256` ของไฟล์เดิม รอ saved และรายงานเลขใบ, จำนวนรายการ, approved=0 และ jobId
+
+### TEST ระหว่างวันของ 003 และ 005
+
+เมื่อผู้ใช้อนุญาตให้ทดสอบระหว่างผลัดเปิด ให้ใช้ Morning APPLIED และ snapshot ของวันนั้นที่ตรงสาขา/คลัง เลือกหนึ่งรายการที่ทะเบียนผ่านและยอดปัจจุบันตรง F กรอก H=F ใส่ท้ายหัวเรื่อง A1 ` | [TEST]` ส่งด้วย `?runId={syncRunId}&pilot=1` ตรวจ Preview หนึ่งแถวและใช้ jobId/hash เดิมตอนบันทึกใบ TEST เฉพาะที่ผู้ใช้อนุญาต เลขใบต้องขึ้นต้น `TEST00326-` หรือ `TEST00526-` ตามสาขา มี approved=0 และไม่เปลี่ยนยอดสต๊อก งานนับจริงยังยึดขั้นตอนหลังปิดผลัดและเลขเอกสาร IU ตามปกติ
