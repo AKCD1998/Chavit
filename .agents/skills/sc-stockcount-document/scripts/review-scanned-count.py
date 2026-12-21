@@ -52,7 +52,7 @@ def request(branch, path="", params=None, data=None, page_rows=None):
         key = os.environ.get(key_name)
         require(key and len(key) >= 32, f"Missing StockDay credential for branch {branch}")
         headers = {"X-Stock-Count-Job-Key": key}
-    router = "stock-count-jobs" if branch == "005" else f"stock-count-jobs-{branch}"
+    router = f"stock-count-jobs-{branch}"
     query = f"?{urlencode(params)}" if params else ""
     if data is not None:
         headers.update({"Content-Type": ASSET, "X-Stock-Count-Page-Rows": ",".join(map(str, page_rows))})
@@ -100,6 +100,7 @@ def printed_page_sizes(pdf, issued):
 
 def publish(args):
     book = load_workbook(args.issued, read_only=True)
+    require(book.defined_names.get("_SC_LAYOUT_TEST") is None, "A layout TEST workbook cannot be published as an issued document")
     sheet = book[CATEGORIES[args.category]]
     pages = printed_page_sizes(args.print_pdf, issued_rows(sheet))
     run_id = book.defined_names["_SC_RUN"].attr_text.strip('"')
