@@ -21,6 +21,24 @@
 
 ใช้ Python 3.10+ และ openpyxl 3.1+ สำหรับ XLSX, Node พร้อม Thai ICU สำหรับการเรียง และ Poppler สำหรับตรวจ PDF ตัวแปรในตัวอย่างคือไฟล์งานในพื้นที่ส่วนตัวของรอบ ห้ามติดตั้งคีย์ลงในไฟล์เหล่านี้
 
+### ขั้นตรวจทะเบียนและนำประเภทที่เคยรับรองมาใช้ก่อนออกฉบับแจก
+
+ก่อนสั่ง Store Close Apply ตรวจ Preview ของวันที่และสาขาจริง ให้ `backupCapacity.ready=true` โดยแสดงโฟลเดอร์และไบต์ว่าง/ที่ต้องใช้จาก POS1. สาขา 003 สำรองที่ C:\ProgramData\SCStockCount003\Backups. ตั้ง `requireBackupCapacity: true` ตอน authorize. อย่าลบหรือย้ายไฟล์สำรองโดยไม่มีคำสั่ง. ถ้า backup ล้มก่อนเริ่ม posting แล้ว receipt เป็น blocked แบบที่ระบุ ใช้ recheck งานเดิมหลังแก้สาเหตุ; ถ้าผลการเขียนไม่ทราบต้องตรวจ Ada/Stock Card/backup ของงานนั้นก่อนกู้คิว.
+
+เมื่อ Morning สำเร็จ ให้ใช้เลขรอบของ snapshot นั้นและคีย์ SUBMIT เฉพาะสาขา (หรือ Render API ในหน่วยความจำ). ตัวอย่างด้านล่างใช้ 003 ให้แทนด้วยสาขาจริง
+
+```sh
+python scripts/catalogue_flow.py --branch 003 --run 2667 reference review-2667
+python scripts/catalogue_flow.py --branch 003 --run 2667 preflight preflight-2667.json
+python scripts/catalogue_flow.py --branch 003 --run 2667 preflight --job-id <jobId> preflight-resume.json
+python scripts/catalogue_flow.py --branch 003 --run 2667 confirm --job-id <passed-preflight-jobId> approved.json effective.json
+```
+
+- ใช้ `known-corrections.json` จาก reference ที่จับคู่ SKU + barcode + หน่วย + หมวดเดียวกันกับใบฉบับแจกและทะเบียนอ้างอิงที่รับรองย้อนหลังทุกสาขาโดยอัตโนมัติ ตรวจ `needs-review.json`, `category-changes.json` และ `reference.json` ส่วน conflicts รวมข้อเสนอที่ไม่มีหลักฐานตรงหรือขัดกันให้ผู้ใช้รับรองครั้งเดียว. ห้ามสร้างประเภทใหม่แทนค่าเดิมที่ตรวจแล้ว.
+- คิว `catalogue` ตรวจทะเบียนจริงผ่าน writer Preview โดยใช้เลขชั่วคราวที่ระบบสร้างเพื่อทดสอบทุกคู่สินค้า รวมแถวที่ยังต้องรับรองหมวด ไม่สร้างใบและไม่มีสิทธิ์ authorize-save. ต้องผ่านทุกแถวก่อน confirm-catalog. ถ้าพบข้อยกเว้นให้ตรวจ SKU/บาร์โค้ด/หน่วย/เหตุผลจาก receipt; หาก Receiver รุ่นเดิมส่งข้อความรวม ให้ขอผล SELECT รายรหัสจาก Ada ด้วย `catalogue_preflight.py`. แก้ทะเบียนที่ผู้ใช้อนุมัติแล้ว retry เฉพาะ catalogue preflight บน snapshot เดิมที่ยังตรงกับข้อมูลจริง. ไม่ให้ส่งงาน count จำลองตามขั้นเดิมเพื่อทดแทนคิวนี้.
+- `approved.json` คือ array ครอบคลุม SKU+barcode ทุกแถวใน snapshot โดยมี `productCode, barcode, category, subtype` ตามหลักฐานเดิมและคำรับรองใหม่ (null เฉพาะที่อนุมัติให้เว้น). สั่ง confirm ครั้งเดียวหลังผล preflight ผ่าน. หากรอบนั้นยืนยันไว้แล้ว ให้ดึง effective catalogue เดิมและใช้เลขรอบ/SHA เดิมตามงาน.
+- ดึง Excel native ทั้งสามหมวด **หลัง** confirm แล้วตรวจรายแถวกับ effective.json ก่อนออกใบ. เมื่อ archive ใบที่แจกแล้ว StockDay ใช้ G จากไฟล์นั้นเป็นหลักฐานอ้างอิงให้การออกใบรอบอื่นต่อไป และใช้ Excel ฉบับเดียวกันตอน OCR.
+
 1. ดึง effective snapshot JSON และ Excel ของ Connector จาก **สาขา/คลัง/run เดียวกัน** เก็บไฟล์ดาวน์โหลดเดิมเป็น `native.xlsx` SHA ของไฟล์นี้ผูกกับฉบับแจก แยก `ready.xlsx` เป็นสำเนาที่ได้จัดการหมวดและใส่ประเภทย่อยที่รับรองแล้ว หัวข้อมูล A–K ใช้ ลำดับ/รหัส/ชื่อ/BARCODE/หน่วย/F/ประเภท/H/I/J/K และแท็บชื่อหมวด สคริปต์ใช้กับสัญญา Excel แบบนี้ สาขาที่มี adapter อื่นให้ใช้ adapter ของสาขาและทวนคีย์/ยอดทุกแถว
 2. สร้าง PDF และ Excel ที่แจกจากแม่แบบจริงในแพ็ก ห้ามใช้ Excel ที่ API ส่งออกเป็นฉบับพิมพ์โดยตรง ตัวอย่างสำหรับรอบที่ระบุ ใช้วันที่และเลขรอบจริงในแต่ละครั้ง
 
