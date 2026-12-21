@@ -74,6 +74,49 @@ process.stdout.write(JSON.stringify(a));
     return json.loads(ret.stdout)
 
 
+def check_issued_layout(book, category):
+    """Check the generated sheet against the actual 005 template."""
+    require(book.sheetnames == [category], "Expected one issued category sheet")
+    sheet = book[category]
+    template_book = load_workbook(TEMPLATE)
+    try:
+        template = template_book.active
+        def widths(ws):
+            return {i: dim.width for dim in ws.column_dimensions.values()
+                    for i in range(dim.min, dim.max+1)}
+        require(widths(sheet) == widths(template), "Excel column widths differ from 005")
+        require(sheet.freeze_panes == "A3" and sheet.print_title_rows == "$1:$2",
+                "Freeze and repeated print rows must be the first two rows only")
+        require(sheet.page_setup.orientation == template.page_setup.orientation
+                and sheet.page_setup.paperSize == template.page_setup.paperSize
+                and sheet.page_setup.scale == template.page_setup.scale
+                and sheet.page_margins == template.page_margins, "Excel print setup differs from 005")
+        require([c.value for c in sheet[2]] == [c.value for c in template[2]],
+                "Issued headers differ from 005")
+        require(sheet.row_dimensions[1].height == template.row_dimensions[1].height
+                and sheet.row_dimensions[2].height == template.row_dimensions[2].height,
+                "Issued header height differs from 005")
+        rows = list(rows_of(sheet).values())
+        require(sheet.print_area.endswith(f"$A$1:$K${len(rows)+4}"),
+                "Print area must include the complete A:K table and concluding notes")
+        require([r[1:7] for r in rows] == [r[1:7] for r in sort_thai(rows)],
+                "Issued rows do not follow the Thai type/name order")
+        for offset, row in enumerate(rows, 1):
+            require(row[0] == offset and all(v in (None, "") for v in row[7:]),
+                    f"Invalid sequence or nonempty count field for {row[1]}")
+            require(sheet.row_dimensions[offset+2].height == template.row_dimensions[3].height,
+                    f"Excel data row height differs for {row[1]}")
+            for actual, expected in zip(sheet[offset+2], template[3]):
+                require(all(copy(getattr(actual, prop)) == copy(getattr(expected, prop))
+                            for prop in ("font", "border", "alignment", "fill")),
+                        f"Excel style differs from 005 at {actual.coordinate}")
+        require(sheet.max_row == len(rows)+4 and all(sheet.cell(len(rows)+i, 1).value for i in (3, 4)),
+                "Expected two concluding notes directly after products")
+        return {"rows": len(rows), "template_sha256": digest(TEMPLATE), "freeze": sheet.freeze_panes}
+    finally:
+        template_book.close()
+
+
 def key_list(path):
     if not path:
         return set()
@@ -117,9 +160,13 @@ def snapshot_rows(args):
 def issue(args):
     snap, cut, selected, excluded_review = snapshot_rows(args)
     ref = load_workbook(args.source, read_only=True)
-    source = rows_of(ref[args.category])
-    transport = load_workbook(args.connector, read_only=True)[args.category]
-    native = rows_of(transport)
+    transport = load_workbook(args.connector, read_only=True)
+    try:
+        source = rows_of(ref[args.category])
+        native = rows_of(transport[args.category])
+    finally:
+        ref.close()
+        transport.close()
     for key, expected in selected.items():
         row = native.get(key)
         require(row and (row[2],row[4],Decimal(str(row[5]))) ==
@@ -235,6 +282,9 @@ def main():
     i.add_argument("--remaining")
     i.add_argument("--allow-blank")
     i.add_argument("--layout-test", action="store_true", help="Generate a marked layout sample only, excluding unresolved catalogue rows")
+    c=sub.add_parser("check", help="Verify an issued Excel against the 005 template")
+    c.add_argument("--category",choices=CATEGORIES,required=True)
+    c.add_argument("source",type=Path)
     s=sub.add_parser("stage")
     for name in ("issued","connector"):s.add_argument("--"+name,required=True)
     s.add_argument("--confirmed-h")
@@ -244,14 +294,24 @@ def main():
         p.add_argument("source")
         p.add_argument("output",type=Path)
     args=parser.parse_args()
+    if args.cmd=="check":
+        book=load_workbook(args.source)
+        try:
+            print(json.dumps(check_issued_layout(book,args.category),ensure_ascii=False))
+        finally:
+            book.close()
+        return
     require(not args.output.exists(), "Choose a new output filename")
     w, summary=(issue if args.cmd=="issue" else stage)(args)
     with tempfile.TemporaryDirectory(dir=args.output.parent) as tmp:
         ready=Path(tmp)/"ready.xlsx"
         w.save(ready)
-        saved = load_workbook(ready, read_only=True)
+        saved = load_workbook(ready, read_only=args.cmd!="issue")
         try:
-            rows_of(saved[args.category])
+            if args.cmd=="issue":
+                check_issued_layout(saved,args.category)
+            else:
+                rows_of(saved[args.category])
         finally:
             saved.close()
         os.link(ready,args.output)
