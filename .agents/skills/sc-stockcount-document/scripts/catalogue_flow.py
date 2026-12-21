@@ -5,6 +5,7 @@ import os
 import time
 import uuid
 from pathlib import Path
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 ORIGIN = "https://paasrtsm-project.onrender.com/api"
@@ -17,9 +18,9 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def branch_key(branch):
+def branch_key(branch, *, force_render=False):
     name = f"STOCK_COUNT_{branch}_JOB_SUBMIT_KEY"
-    key = os.environ.get(name)
+    key = None if force_render else os.environ.get(name)
     if not key:
         render_key = os.environ.get("RENDER_API_KEY")
         require(render_key, f"Missing scoped StockDay credential for {branch}")
@@ -56,8 +57,17 @@ def snapshot(branch, run, key):
 def prepare(args, key):
     dest = args.output
     dest.mkdir(parents=True, exist_ok=True)
-    data = snapshot(args.branch, args.run, key)
-    reference = api(args.branch, key, f"/snapshot/{args.run}/catalogue-reference")
+    try:
+        data = snapshot(args.branch, args.run, key)
+        reference = api(args.branch, key, f"/snapshot/{args.run}/catalogue-reference")
+    except HTTPError as error:
+        # Retry the read-only requests once if a cached submit key has been rotated.
+        name = f"STOCK_COUNT_{args.branch}_JOB_SUBMIT_KEY"
+        if error.code != 401 or not os.environ.get(name) or not os.environ.get("RENDER_API_KEY"):
+            raise
+        key = branch_key(args.branch, force_render=True)
+        data = snapshot(args.branch, args.run, key)
+        reference = api(args.branch, key, f"/snapshot/{args.run}/catalogue-reference")
     require(str(reference["syncRunId"]) == args.run, "Catalogue reference belongs to another run")
     indexed = {(r["productCode"], r["barcode"]): r for r in data["rows"]}
     known = {}

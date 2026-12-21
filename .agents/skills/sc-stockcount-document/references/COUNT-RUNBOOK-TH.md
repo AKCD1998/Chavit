@@ -27,6 +27,8 @@
 
 เมื่อ Morning สำเร็จ ให้ใช้เลขรอบของ snapshot นั้นและคีย์ SUBMIT เฉพาะสาขา (หรือ Render API ในหน่วยความจำ). ตัวอย่างด้านล่างใช้ 003 ให้แทนด้วยสาขาจริง
 
+คำสั่ง `reference` จะลอง GET ใหม่หนึ่งครั้งด้วยคีย์ SUBMIT ปัจจุบันจาก Render ในหน่วยความจำ หากคีย์ที่เก็บใน environment ได้ HTTP 401 และมี `RENDER_API_KEY` อยู่แล้ว โดยไม่ต้องให้ผู้ใช้คัดลอกคีย์หรือแนบไฟล์เพิ่ม.
+
 ```sh
 python scripts/catalogue_flow.py --branch 003 --run 2667 reference review-2667
 python scripts/catalogue_flow.py --branch 003 --run 2667 preflight preflight-2667.json
