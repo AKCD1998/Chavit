@@ -1,5 +1,7 @@
 """Compare the printed identifiers and F in the PDF with the issued XLSX at 005 column positions."""
 import argparse
+from itertools import groupby
+from bisect import bisect_right
 from decimal import Decimal
 from pathlib import Path
 import re
@@ -43,6 +45,22 @@ def text_in_cell(words):
                                    for w in sorted(line, key=lambda w: w[0])))
 
 
+def text_runs_by_grid_cell(page, boundaries):
+    # A PDF text extractor can merge touching barcode and unit into one word.
+    # Split the original character stream at the measured cell boundary.
+    for block in page.get_text("rawdict")["blocks"]:
+        for line in block.get("lines", []):
+            for span in line["spans"]:
+                def column(char):
+                    left, _, right, _ = char["bbox"]
+                    return bisect_right(boundaries, (left+right)/2)
+                for _, group in groupby(span["chars"], column):
+                    chars = list(group)
+                    left, top, right, bottom = zip(*(char["bbox"] for char in chars))
+                    yield (min(left), min(top), max(right), max(bottom),
+                           "".join(char["c"] for char in chars))
+
+
 def validate_calibrated_layout(pdf, rows, counts, notes):
     with pymupdf.open(pdf) as doc:
         require(len(doc) == len(counts), "PDF parser page counts disagree")
@@ -66,7 +84,7 @@ def validate_calibrated_layout(pdf, rows, counts, notes):
                             if abs(item[1].x-GRID_005[boundary]) <= .5:
                                 h_edges.add(boundary)
             require(h_edges == {7,8}, f"Page {number}: missing thick H borders")
-            words = page.get_text("words")
+            words = list(text_runs_by_grid_cell(page, x))
             for index in range(count):
                 row = rows[offset+index]
                 top,bottom = y[index+2:index+4]

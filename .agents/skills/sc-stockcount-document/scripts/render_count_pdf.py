@@ -91,6 +91,11 @@ def adapt_layout(source, baseline, output, family):
     if products % 42 in (0, 41):
         sheet.row_breaks.append(Break(id=products-2+2))
     pitch = y[4]-y[3]
+    font_path = subprocess.check_output(
+        ["fc-match", "-f", "%{file}", family], text=True
+    ).strip()
+    subtype_font = pymupdf.Font(fontfile=font_path)
+    subtype_width = GRID_005[7]-GRID_005[6]
     for row in sheet.iter_rows():
         is_product = type(row[0].value) is int
         if is_product:
@@ -102,6 +107,10 @@ def adapt_layout(source, baseline, output, family):
             font.name = family
             if is_product and cell.column in (1, 3, 7):
                 font.sz = 19
+            if is_product and cell.column == 7:
+                # Allow two Thai lines within the fixed 005 row height.
+                if subtype_font.text_length(str(cell.value), fontsize=19*.32) > subtype_width-2:
+                    font.sz = 14
             cell.font = font
             if is_product and cell.column == 7:
                 alignment = copy(cell.alignment)
